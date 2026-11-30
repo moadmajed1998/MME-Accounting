@@ -119,7 +119,7 @@ function backup(){let a=document.createElement('a'),u=URL.createObjectURL(new Bl
 document.getElementById('restore').addEventListener('change',function(e){
  const file=e.target.files&&e.target.files[0];if(!file)return;
  const reader=new FileReader();
- reader.onload=function(){
+ reader.onload=async function(){
   try{
    const imported=JSON.parse(String(reader.result||''));
    if(!imported||typeof imported!=='object'||Array.isArray(imported))throw new Error('صيغة الملف غير صحيحة');
