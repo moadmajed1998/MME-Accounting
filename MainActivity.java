@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
+        // Allow HTTPS requests from the bundled file:// WebView origin.
+        s.setAllowUniversalAccessFromFileURLs(true);
         web.addJavascriptInterface(new PrintBridge(), "MMEPrinter");
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient());
