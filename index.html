@@ -157,8 +157,9 @@ document.getElementById('restore').addEventListener('change',function(e){
    db.items=currentItems;db.sales=sales.data;db.purchases=purchases.data;db.vouchers=vouchers.data;db.parties=parties.data;
    db.settings={...(imported.settings||{}),...(db.settings||{})};
    Object.keys(imported).forEach(k=>{if(!keys.includes(k)&&k!=='settings'&&k!=='backupVersion'&&k!=='backupDate'&&db[k]===undefined)db[k]=imported[k];});
-   persist();
-   alert('تم تطبيق النسخة الاحتياطية.\nأصناف جديدة: '+itemsAdded+'\nأصناف تم تحديثها: '+itemsUpdated+'\nفواتير بيع مضافة: '+sales.added+'\nفواتير شراء مضافة: '+purchases.added+'\nسندات مضافة: '+vouchers.added+'\nعملاء/موردون جدد: '+parties.added+'\nتم حفظ نسخة رجوع تلقائية من بياناتك السابقة.');
+   if(typeof window.mmeSaveRestoredData==='function') await window.mmeSaveRestoredData();
+   else persist();
+   alert('تم حفظ النسخة الاحتياطية بنجاح.\nأصناف جديدة: '+itemsAdded+'\nأصناف تم تحديثها: '+itemsUpdated+'\nفواتير بيع مضافة: '+sales.added+'\nفواتير شراء مضافة: '+purchases.added+'\nسندات مضافة: '+vouchers.added+'\nعملاء/موردون جدد: '+parties.added+'\nتم حفظ نسخة رجوع تلقائية من بياناتك السابقة.');
   }catch(err){alert('تعذر دمج النسخة: '+(err&&err.message?err.message:'الملف غير صالح'));}
   finally{e.target.value='';}
  };
