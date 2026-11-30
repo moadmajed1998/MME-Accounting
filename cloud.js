@@ -108,7 +108,19 @@
     return originalGo(page);
   };
   function employeesPage(el){
-    el.innerHTML='<div class="hint">ينشئ المدير رمز دعوة لموظف جديد. أرسل الرمز للموظف بشكل خاص، ويستخدمه عند إنشاء حسابه من جواله.</div><button class="gold" id="mmeMakeInvite">إنشاء رمز دعوة موظف</button><div id="mmeInviteResult" class="panel hidden"></div><p class="muted">رمز الدعوة صالح لمدة 7 أيام ويستخدم مرة واحدة.</p>';
+    el.innerHTML='<div class="hint">قائمة الموظفين المرتبطين بمنشأتك سحابياً. يظهر هنا كل حساب أكمل التسجيل وربط رمز الدعوة.</div><div class="panel"><div class="row"><b>الموظفون المسجلون</b><button class="light" id="mmeRefreshEmployees">تحديث القائمة</button></div><div id="mmeEmployeeSummary" class="muted">جارٍ تحميل الموظفين...</div><div id="mmeEmployeeList"></div></div><div class="panel"><b>إضافة موظف جديد</b><p class="muted">أنشئ رمز دعوة وأرسله للموظف ليكمل التسجيل من جواله.</p><button class="gold" id="mmeMakeInvite">إنشاء رمز دعوة موظف</button><div id="mmeInviteResult" class="panel hidden"></div><p class="muted">رمز الدعوة صالح لمدة 7 أيام ويستخدم مرة واحدة.</p></div>';
+    async function loadEmployees(){
+      const summary=byId("mmeEmployeeSummary"),list=byId("mmeEmployeeList");
+      summary.textContent="جارٍ تحميل الموظفين...";
+      list.innerHTML="";
+      const {data,error}=await sb.from("mme_profiles").select("user_id,full_name,role,created_at").eq("company_id",companyId).order("created_at",{ascending:true});
+      if(error){summary.textContent="تعذر تحميل القائمة: "+error.message;return;}
+      const people=data||[];
+      summary.textContent="إجمالي الحسابات المرتبطة: "+people.length;
+      if(!people.length){list.innerHTML='<div class="empty">لا يوجد موظفون مرتبطون حالياً. أنشئ دعوة للموظف الأول.</div>';return;}
+      list.innerHTML=people.map((p,i)=>'<div class="row"><div style="min-width:0;flex:1"><b>'+(i+1)+'. '+escapeText(p.full_name||"بدون اسم")+'</b><div class="muted">'+(p.role==="owner"?"مدير المنشأة":"موظف")+' · '+(p.created_at?new Date(p.created_at).toLocaleDateString("ar"): "تاريخ التسجيل غير متوفر")+'</div></div><span style="white-space:nowrap;color:#18734b;font-size:12px;font-weight:700">مرتبط ✓</span></div>').join("");
+    }
+    byId("mmeRefreshEmployees").onclick=loadEmployees;
     byId("mmeMakeInvite").onclick=async()=>{
       const {data,error}=await sb.rpc("mme_create_employee_invite");
       const box=byId("mmeInviteResult");box.classList.remove("hidden");
@@ -116,6 +128,7 @@
       box.innerHTML="<b>رمز دعوة الموظف</b><p style='word-break:break-all'>"+escapeText(data)+"</p><button class='light' id='mmeCopyInvite'>نسخ الرمز</button>";
       byId("mmeCopyInvite").onclick=()=>navigator.clipboard.writeText(data).then(()=>alert("تم نسخ رمز الدعوة"));
     };
+    loadEmployees();
   }
   document.addEventListener("change",async e=>{
     if(e.target.id!=="mmeProductImage")return;
