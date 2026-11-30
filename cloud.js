@@ -102,6 +102,16 @@
       });
     }
   };
+  // Explicitly await cloud persistence for imported backup data before reporting success.
+  window.mmeSaveRestoredData=async function(){
+    if(!cloudReady||!companyId||!currentUser) throw new Error("الحساب السحابي غير جاهز. أعد تسجيل الدخول ثم حاول مرة أخرى.");
+    localSave();dashboard();syncing=true;
+    try{
+      const {error}=await sb.from("mme_app_state").upsert({company_id:companyId,data:db,updated_by:currentUser.id},{onConflict:"company_id"});
+      if(error) throw error;
+      localSave();dashboard();
+    } finally { syncing=false; }
+  };
   const originalGo=window.go;
   window.go=function(page){
     if(page==="employees"){employeesPage(byId("body"));byId("home").classList.add("hidden");byId("work").classList.remove("hidden");byId("heading").textContent="حسابات الموظفين";return;}
