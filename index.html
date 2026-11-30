@@ -117,8 +117,7 @@ function printRecord(type,id){
 function reportPage(el){el.innerHTML=`<h3>ملخص التقارير</h3><div class="row">المبيعات <b>${money(db.sales.reduce((a,x)=>a+x.total,0))}</b></div><div class="row">المشتريات <b>${money(db.purchases.reduce((a,x)=>a+x.total,0))}</b></div><div class="row">عدد الأصناف منخفضة المخزون <b>${db.items.filter(x=>x.qty<=x.min).length}</b></div><div class="hint">يُحدّث متوسط تكلفة الصنف عند تسجيل المشتريات. راجع أرصدة المخزون قبل الاستخدام الفعلي.</div>`}
 function backup(){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=u;a.download='MME-backup.json';a.click();URL.revokeObjectURL(u)}
 document.getElementById('restore').addEventListener('change',function(e){
- const file=e.target.files&&e.target.files[0];
- if(!file)return;
+ const file=e.target.files&&e.target.files[0];if(!file)return;
  const reader=new FileReader();
  reader.onload=function(){
   try{
@@ -128,50 +127,44 @@ document.getElementById('restore').addEventListener('change',function(e){
    if(!keys.some(k=>Array.isArray(imported[k])))throw new Error('هذا الملف ليس نسخة احتياطية من MME');
    const norm=v=>String(v??'').normalize('NFKC').trim().toLocaleLowerCase();
    const mergeBy=(current,incoming,keyOf)=>{
-    const out=Array.isArray(current)?current.slice():[];
-    const seen=new Set(out.map(x=>keyOf(x)));
-    let added=0;
-    (Array.isArray(incoming)?incoming:[]).forEach(item=>{
-     const key=keyOf(item);
-     if(!key||!seen.has(key)){out.push(item);if(key)seen.add(key);added++;}
-    });
+    const out=Array.isArray(current)?current.slice():[],seen=new Set(out.map(x=>keyOf(x)).filter(Boolean));let added=0;
+    (Array.isArray(incoming)?incoming:[]).forEach(item=>{const key=keyOf(item);if(!key||!seen.has(key)){out.push(item);if(key)seen.add(key);added++;}});
     return {data:out,added};
    };
-   const itemKey=x=>String(x&& (x.id||x.code)||norm(x&&x.name));
+   const itemKey=x=>String(x&&(x.id||x.code)||norm(x&&x.name));
    const transactionKey=x=>String(x&&(x.id||x.no)||'');
    const partyKey=x=>norm(x&&x.name)+'|'+norm(x&&x.kind);
-   const currentItems=Array.isArray(db.items)?db.items:[];
-   const itemMap=new Map(currentItems.map((x,i)=>[itemKey(x),i]));
-   let itemsAdded=0;
+   // Keep a private rollback copy of the current app data before applying the backup.
+   localStorage.setItem(KEY+'_premerge_'+Date.now(),JSON.stringify(db));
+   const currentItems=Array.isArray(db.items)?db.items:[],itemMap=new Map(currentItems.map((x,i)=>[itemKey(x),i]));
+   let itemsAdded=0,itemsUpdated=0;
    (Array.isArray(imported.items)?imported.items:[]).forEach(src=>{
     const key=itemKey(src);
     if(!key||!itemMap.has(key)){currentItems.push(src);if(key)itemMap.set(key,currentItems.length-1);itemsAdded++;}
     else{
      const target=currentItems[itemMap.get(key)];
-     Object.keys(src||{}).forEach(k=>{
-      if(target[k]===undefined||target[k]===null||target[k]==='')target[k]=src[k];
-     });
+     // Backup snapshot is authoritative for the item's stock and pricing fields.
+     ['name','code','category','qty','avgCost','price','min'].forEach(k=>{if(src[k]!==undefined&&target[k]!==src[k]){target[k]=src[k];itemsUpdated++;}});
     }
    });
    const sales=mergeBy(db.sales,imported.sales,transactionKey);
    const purchases=mergeBy(db.purchases,imported.purchases,transactionKey);
    const vouchers=mergeBy(db.vouchers,imported.vouchers,transactionKey);
    const parties=mergeBy(db.parties,imported.parties,partyKey);
+   // Fill missing party contact details for records that already exist.
+   const partyMap=new Map(parties.data.map((x,i)=>[partyKey(x),i]));
+   (Array.isArray(imported.parties)?imported.parties:[]).forEach(src=>{const i=partyMap.get(partyKey(src));if(i!==undefined){const dst=parties.data[i];['phone'].forEach(k=>{if((dst[k]===undefined||dst[k]==='')&&src[k])dst[k]=src[k];});}});
    db.items=currentItems;db.sales=sales.data;db.purchases=purchases.data;db.vouchers=vouchers.data;db.parties=parties.data;
    db.settings={...(imported.settings||{}),...(db.settings||{})};
-   Object.keys(imported).forEach(k=>{
-    if(!keys.includes(k)&&k!=='settings'&&k!=='backupVersion'&&k!=='backupDate'&&db[k]===undefined)db[k]=imported[k];
-   });
+   Object.keys(imported).forEach(k=>{if(!keys.includes(k)&&k!=='settings'&&k!=='backupVersion'&&k!=='backupDate'&&db[k]===undefined)db[k]=imported[k];});
    persist();
-   alert('تم دمج النسخة بنجاح دون حذف بياناتك الحالية.\nأصناف جديدة: '+itemsAdded+'\nفواتير بيع جديدة: '+sales.added+'\nفواتير شراء جديدة: '+purchases.added+'\nسندات جديدة: '+vouchers.added+'\nعملاء/موردون جدد: '+parties.added);
-  }catch(err){
-   alert('تعذر دمج النسخة: '+(err&&err.message?err.message:'الملف غير صالح'));
-  }finally{e.target.value='';}
+   alert('تم تطبيق النسخة الاحتياطية.\nأصناف جديدة: '+itemsAdded+'\nأصناف تم تحديثها: '+itemsUpdated+'\nفواتير بيع مضافة: '+sales.added+'\nفواتير شراء مضافة: '+purchases.added+'\nسندات مضافة: '+vouchers.added+'\nعملاء/موردون جدد: '+parties.added+'\nتم حفظ نسخة رجوع تلقائية من بياناتك السابقة.');
+  }catch(err){alert('تعذر دمج النسخة: '+(err&&err.message?err.message:'الملف غير صالح'));}
+  finally{e.target.value='';}
  };
  reader.onerror=function(){alert('تعذر قراءة الملف. جرّب اختيار النسخة من مجلد التنزيلات مرة أخرى.');e.target.value='';};
  reader.readAsText(file,'UTF-8');
 });
-
 db.settings=db.settings||{exchangeRate:140};
 function money2(n,c){return Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2})+(c==='SAR'?' ر.س':' ر.ي')}
 function rate2(){return +db.settings.exchangeRate||140}
