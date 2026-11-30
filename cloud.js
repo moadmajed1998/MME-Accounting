@@ -104,7 +104,19 @@
   };
   // Explicitly await cloud persistence for imported backup data before reporting success.
   window.mmeSaveRestoredData=async function(){
-    if(!cloudReady||!companyId||!currentUser) throw new Error("الحساب السحابي غير جاهز. أعد تسجيل الدخول ثم حاول مرة أخرى.");
+    // Recover the authenticated company context without reloading cloud data over
+    // the just-imported local backup.
+    if(!cloudReady||!companyId||!currentUser){
+      const {data:sessionData,error:sessionError}=await sb.auth.getSession();
+      if(sessionError) throw sessionError;
+      if(!sessionData.session) throw new Error("انتهت جلسة الدخول. افتح حسابك السحابي ثم أعد المحاولة.");
+      currentUser=sessionData.session.user;
+      const {data:profile,error:profileError}=await sb.from("mme_profiles").select("company_id,role").eq("user_id",currentUser.id).maybeSingle();
+      if(profileError) throw new Error("تعذر التحقق من ربط الحساب بالمنشأة: "+profileError.message);
+      if(!profile||!profile.company_id) throw new Error("الحساب غير مرتبط بمنشأة. يلزم إكمال ربط حساب المدير أو دعوة الموظف.");
+      companyId=profile.company_id;
+      cloudReady=true;
+    }
     localSave();dashboard();syncing=true;
     try{
       const {error}=await sb.from("mme_app_state").upsert({company_id:companyId,data:db,updated_by:currentUser.id},{onConflict:"company_id"});
