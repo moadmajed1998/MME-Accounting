@@ -201,3 +201,17 @@ using (
   bucket_id='mme-product-images'
   and (storage.foldername(name))[1]=public.mme_current_company_id()::text
 );
+
+
+-- Enable real-time updates for the shared company snapshot.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname='supabase_realtime'
+      and schemaname='public'
+      and tablename='mme_app_state'
+  ) then
+    alter publication supabase_realtime add table public.mme_app_state;
+  end if;
+end $$;
