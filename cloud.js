@@ -7,7 +7,7 @@
     return;
   }
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-  let currentUser = null, companyId = null, cloudReady = false, channel = null, syncing = false;
+  let currentUser = null, companyId = null, cloudReady = false, channel = null, syncing = false, authLoading = false;
   const localSave = () => localStorage.setItem(KEY, JSON.stringify(db));
   const byId = id => document.getElementById(id);
   const msg = (id, value) => { const e=byId(id); if(e) e.textContent=value; };
@@ -81,10 +81,13 @@
     }).subscribe();
   }
   async function finishAuth(session){
+    if(authLoading && currentUser && currentUser.id===session.user.id)return;
+    authLoading=true;
     currentUser=session.user;cloudReady=false;companyId=null;
     const invite=localStorage.getItem("mme_pending_invite");
-    if(invite){await finishSetup(invite,"");return;}
+    if(invite){await finishSetup(invite,"");authLoading=false;return;}
     await loadCompany();
+    authLoading=false;
   }
   sb.auth.onAuthStateChange((event,session)=>{
     if(session){setTimeout(()=>finishAuth(session),0);}
