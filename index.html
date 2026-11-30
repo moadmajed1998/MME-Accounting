@@ -116,7 +116,32 @@ function printRecord(type,id){
 }
 function reportPage(el){el.innerHTML=`<h3>ملخص التقارير</h3><div class="row">المبيعات <b>${money(db.sales.reduce((a,x)=>a+x.total,0))}</b></div><div class="row">المشتريات <b>${money(db.purchases.reduce((a,x)=>a+x.total,0))}</b></div><div class="row">عدد الأصناف منخفضة المخزون <b>${db.items.filter(x=>x.qty<=x.min).length}</b></div><div class="hint">يُحدّث متوسط تكلفة الصنف عند تسجيل المشتريات. راجع أرصدة المخزون قبل الاستخدام الفعلي.</div>`}
 function backup(){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=u;a.download='MME-backup.json';a.click();URL.revokeObjectURL(u)}
-restore.onchange=async e=>{try{let d=JSON.parse(await e.target.files[0].text());for(let k of Object.keys(db))if(Array.isArray(d[k]))db[k]=d[k];persist();alert('تمت استعادة البيانات')}catch{alert('ملف النسخة الاحتياطية غير صالح')}};
+document.getElementById('restore').addEventListener('change',function(e){
+ const file=e.target.files&&e.target.files[0];
+ if(!file){return;}
+ const reader=new FileReader();
+ reader.onload=function(){
+  try{
+   const imported=JSON.parse(String(reader.result||''));
+   if(!imported||typeof imported!=='object'||Array.isArray(imported))throw new Error('صيغة الملف غير صحيحة');
+   const required=['items','sales','purchases','vouchers','parties'];
+   if(!required.some(k=>Array.isArray(imported[k])))throw new Error('هذا الملف ليس نسخة احتياطية من MME');
+   const restored={...imported};
+   delete restored.backupVersion;delete restored.backupDate;
+   required.forEach(k=>{if(!Array.isArray(restored[k]))restored[k]=[];});
+   if(!restored.settings||typeof restored.settings!=='object')restored.settings={exchangeRate:140};
+   Object.keys(db).forEach(k=>delete db[k]);
+   Object.assign(db,restored);
+   persist();
+   dashboard();
+   alert('تم استيراد النسخة الاحتياطية بنجاح. تم حفظ البيانات على الجهاز، وستتم مزامنتها مع السحابة إذا كنت مسجّل الدخول.');
+  }catch(err){
+   alert('تعذرت استعادة النسخة: '+(err&&err.message?err.message:'الملف غير صالح'));
+  }finally{e.target.value='';}
+ };
+ reader.onerror=function(){alert('تعذر قراءة الملف. جرّب اختيار النسخة من مجلد التنزيلات مرة أخرى.');e.target.value='';};
+ reader.readAsText(file,'UTF-8');
+});
 
 db.settings=db.settings||{exchangeRate:140};
 function money2(n,c){return Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2})+(c==='SAR'?' ر.س':' ر.ي')}
