@@ -30,6 +30,7 @@ jobs:
       - name: Apply latest MME screens and Android printing
         run: |
           cp index.html MME_Android_Project/app/src/main/assets/index.html
+          cp cloud.js MME_Android_Project/app/src/main/assets/cloud.js
           cp MainActivity.java MME_Android_Project/app/src/main/java/com/mme/accounting/MainActivity.java
           mkdir -p MME_Android_Project/app/src/main/assets/icons
           cp icon-192.png MME_Android_Project/app/src/main/assets/icons/icon-192.png
@@ -50,5 +51,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MME_Accounting_1_3
+          name: MME_Accounting_1_4
           path: MME_Accounting.apk
