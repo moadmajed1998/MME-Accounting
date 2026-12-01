@@ -91,7 +91,7 @@ $$;
 
 create or replace function public.mme_create_employee_invite()
 returns text language plpgsql security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare v_code text; v_company uuid;
 begin
@@ -106,7 +106,7 @@ $$;
 
 create or replace function public.mme_accept_employee_invite(p_code text)
 returns uuid language plpgsql security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare v_company uuid; v_invite uuid;
 begin
