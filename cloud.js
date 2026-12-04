@@ -163,6 +163,13 @@
     const field=byId("mmeImageUrl");if(field)field.value=data.publicUrl;
     alert("تم رفع صورة الصنف بنجاح. اضغط حفظ الصنف لإضافتها.");
   });
+  // Secure server-side SMS dispatch. Provider credentials never enter the APK.
+  window.mmeSendSms = async (payload) => {
+    const { data, error } = await sb.functions.invoke("mme-send-sms", { body: payload });
+    if (error) throw new Error(error.message || "تعذر الاتصال بخدمة الرسائل.");
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  };
   const authInit=async()=>{const {data}=await sb.auth.getSession();if(data.session)await finishAuth(data.session);else loginView();};
   authInit();
 })();
