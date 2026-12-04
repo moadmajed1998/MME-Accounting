@@ -175,11 +175,23 @@ function settingsPage(el){el.innerHTML='<h3>إعدادات العملات</h3><p
 function smsPage(el){
  db.smsTemplates=Array.isArray(db.smsTemplates)?db.smsTemplates:[];
  const customers=db.parties.filter(x=>x.kind!=='مورد');
- el.innerHTML='<div class="hint"><b>اسم المرسل المطلوب: Barq</b><br>اكتب رسالتك بنفسك واحفظ القوالب لاستخدامها لاحقاً. الإرسال الفعلي باسم Barq يحتاج ربط بوابة SMS واعتماد اسم المرسل لدى الشبكات.</div><h3>إنشاء رسالة جديدة</h3><label>العميل</label><select id="smsCustomer"><option value="">اختر العميل</option>'+customers.map((x,i)=>'<option value="'+i+'">'+safe(x.name)+' — '+safe(x.phone||'لا يوجد رقم')+'</option>').join('')+'</select><label>رقم الهاتف</label><input id="smsPhone" inputmode="tel" placeholder="مثال: 7xxxxxxxx"><label>محتوى الرسالة</label><textarea id="smsText" rows="5" style="width:100%;padding:12px;border:1px solid #d6e0eb;border-radius:11px;font:inherit" placeholder="اكتب محتوى الرسالة الذي تريد إرساله للعميل..."></textarea><div class="row"><span class="muted">اسم المرسل</span><b>Barq</b></div><div class="actions"><button class="gold" id="saveSmsTemplate">حفظ الرسالة كقالب</button><button class="light" id="clearSms">مسح الحقول</button></div><div class="hint">حالة الإرسال: غير مفعّل بعد — نحتاج ربط مزود رسائل يدعم اليمن وتسجيل اسم Barq. لن نعرض رسالة نجاح قبل تفعيل الإرسال الحقيقي.</div><h3>قوالب الرسائل المحفوظة</h3><div id="smsTemplatesList"></div>';
- smsCustomer.onchange=()=>{const p=customers[+smsCustomer.value];if(p)smsPhone.value=p.phone||''};
+ el.innerHTML='<div class="hint"><b>اسم المرسل: Barq</b><br>اكتب رسالتك بنفسك أو استخدم قالباً محفوظاً. يجب اعتماد اسم Barq لدى مزود الرسائل وشبكات اليمن قبل الإرسال الفعلي.</div><h3>إنشاء رسالة جديدة</h3><label>العميل</label><select id="smsCustomer"><option value="">اختر العميل</option>'+customers.map((x,i)=>'<option value="'+i+'">'+safe(x.name)+' — '+safe(x.phone||'لا يوجد رقم')+'</option>').join('')+'</select><label>رقم الهاتف</label><input id="smsPhone" inputmode="tel" placeholder="مثال: 7xxxxxxxx"><label>محتوى الرسالة</label><textarea id="smsText" rows="5" style="width:100%;padding:12px;border:1px solid #d6e0eb;border-radius:11px;font:inherit" placeholder="اكتب محتوى الرسالة الذي تريد إرساله للعميل..."></textarea><div class="row"><span class="muted">اسم المرسل المطلوب</span><b>Barq</b></div><div class="actions"><button class="gold" id="sendSms">إرسال SMS باسم Barq</button><button class="light" id="saveSmsTemplate">حفظ الرسالة كقالب</button><button class="light" id="clearSms">مسح الحقول</button></div><div class="hint" id="smsStatus">الإرسال غير مفعّل حتى يتم إعداد حساب مزود الرسائل واعتماد اسم Barq.</div><h3>قوالب الرسائل المحفوظة</h3><div id="smsTemplatesList"></div>';
+ smsCustomer.onchange=()=>{if(smsCustomer.value==='')return;const p=customers[Number(smsCustomer.value)];if(p)smsPhone.value=p.phone||''};
  const draw=()=>{smsTemplatesList.innerHTML=db.smsTemplates.length?db.smsTemplates.map((t,i)=>'<div class="row"><div style="flex:1"><b>'+safe(t.title||'رسالة محفوظة')+'</b><div class="muted">'+safe(t.body)+'</div></div><div class="actions"><button class="light" onclick="useSmsTemplate('+i+')">استخدام</button><button class="danger" onclick="deleteSmsTemplate('+i+')">حذف</button></div></div>').join(''):'<div class="empty">لا توجد قوالب محفوظة بعد</div>'};
  saveSmsTemplate.onclick=()=>{const body=smsText.value.trim();if(!body){alert('اكتب محتوى الرسالة أولاً');return}const title=prompt('اسم مختصر للقالب','رسالة للعملاء');if(title===null)return;db.smsTemplates.push({title,body,created:Date.now()});persist();draw();alert('تم حفظ قالب الرسالة')};
- clearSms.onclick=()=>{smsCustomer.value='';smsPhone.value='';smsText.value=''};
+ clearSms.onclick=()=>{smsCustomer.value='';smsPhone.value='';smsText.value='';smsStatus.textContent='تم مسح الحقول.'};
+ sendSms.onclick=async()=>{
+   const phone=smsPhone.value.trim(),message=smsText.value.trim();
+   if(!phone||!message){smsStatus.textContent='اختر عميلاً أو أدخل رقم الهاتف واكتب الرسالة.';return}
+   if(!confirm('سيتم إرسال رسالة SMS إلى '+phone+' وقد تُخصم رسوم من رصيد مزود الخدمة. هل تريد المتابعة؟'))return;
+   sendSms.disabled=true;sendSms.textContent='جارٍ الإرسال...';smsStatus.textContent='جارٍ الاتصال ببوابة الرسائل...';
+   try{
+     if(typeof window.mmeSendSms!=='function')throw new Error('الاتصال السحابي غير جاهز. سجّل الدخول ثم أعد المحاولة.');
+     const result=await window.mmeSendSms({phone,message});
+     smsStatus.textContent='قبل مزود الخدمة الرسالة للإرسال. رقم العملية: '+(result.messageId||'—')+'. هذا لا يؤكد وصولها إلى هاتف العميل.';
+   }catch(err){smsStatus.textContent=err&&err.message?err.message:'تعذر إرسال الرسالة.'}
+   finally{sendSms.disabled=false;sendSms.textContent='إرسال SMS باسم Barq'}
+ };
  draw();
 }
 function useSmsTemplate(i){const t=db.smsTemplates&&db.smsTemplates[i];if(!t)return;smsText.value=t.body;window.scrollTo({top:0,behavior:'smooth'})}
