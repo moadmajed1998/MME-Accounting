@@ -124,9 +124,11 @@
       localSave();dashboard();
     } finally { syncing=false; }
   };
-  window.mmeCurrentRole = null;\n  const originalGo=window.go;
+  window.mmeCurrentRole = null;
+  const originalGo=window.go;
   window.go=function(page){
-    if(page==="employees"){employeesPage(byId("body"));byId("home").classList.add("hidden");byId("work").classList.remove("hidden");byId("heading").textContent="حسابات الموظفين";return;}\n    if(page==="messages"){messagingPage(byId("body"));byId("home").classList.add("hidden");byId("work").classList.remove("hidden");byId("heading").textContent="المراسلات الداخلية";return;}
+    if(page==="employees"){employeesPage(byId("body"));byId("home").classList.add("hidden");byId("work").classList.remove("hidden");byId("heading").textContent="حسابات الموظفين";return;}
+    if(page==="messages"){messagingPage(byId("body"));byId("home").classList.add("hidden");byId("work").classList.remove("hidden");byId("heading").textContent="المراسلات الداخلية";return;}
     return originalGo(page);
   };
 
