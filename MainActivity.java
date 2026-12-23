@@ -1,6 +1,6 @@
 package com.mme.accounting;
 
-import android.app.Activity;
+import android.app.Activity;\nimport android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.webkit.PermissionRequest;
 import android.content.Context;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -24,7 +24,7 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> filePathCallback;
-    private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final int FILE_CHOOSER_REQUEST = 1001;\n    private static final int AUDIO_PERMISSION_REQUEST = 1002;\n    private PermissionRequest pendingWebPermissionRequest;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -43,7 +43,8 @@ public class MainActivity extends Activity {
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                 filePathCallback = callback;
                 Intent intent = params.createIntent();
-                intent.setType("application/json");
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "audio/*", "application/json"});
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 try {
                     startActivityForResult(Intent.createChooser(intent, "اختر النسخة الاحتياطية"), FILE_CHOOSER_REQUEST);
@@ -53,6 +54,20 @@ public class MainActivity extends Activity {
                     return false;
                 }
                 return true;
+            }
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                boolean wantsAudio = false;
+                for (String resource : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) wantsAudio = true;
+                }
+                if (!wantsAudio) { request.deny(); return; }
+                if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(request.getResources());
+                } else {
+                    pendingWebPermissionRequest = request;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION_REQUEST);
+                }
             }
         });
         setContentView(web);
@@ -67,6 +82,19 @@ public class MainActivity extends Activity {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) results = new Uri[]{data.getData()};
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == AUDIO_PERMISSION_REQUEST && pendingWebPermissionRequest != null) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                pendingWebPermissionRequest.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            } else {
+                pendingWebPermissionRequest.deny();
+            }
+            pendingWebPermissionRequest = null;
         }
     }
 
