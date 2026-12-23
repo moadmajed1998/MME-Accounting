@@ -293,7 +293,8 @@
     for(const user_id of remove){const {error}=await sb.from("mme_conversation_members").delete().eq("conversation_id",activeChatId).eq("user_id",user_id);if(error){alert("تعذر حذف عضو: "+error.message);return;}}
     await loadChatList();await openChat(activeChatId);
   }
-\n  function employeesPage(el){
+
+  function employeesPage(el){
     el.innerHTML='<div class="hint">قائمة الموظفين المرتبطين بمنشأتك سحابياً. يظهر هنا كل حساب أكمل التسجيل وربط رمز الدعوة.</div><div class="panel"><div class="row"><b>الموظفون المسجلون</b><button class="light" id="mmeRefreshEmployees">تحديث القائمة</button></div><div id="mmeEmployeeSummary" class="muted">جارٍ تحميل الموظفين...</div><div id="mmeEmployeeList"></div></div><div class="panel"><b>إضافة موظف جديد</b><p class="muted">أنشئ رمز دعوة وأرسله للموظف ليكمل التسجيل من جواله.</p><button class="gold" id="mmeMakeInvite">إنشاء رمز دعوة موظف</button><div id="mmeInviteResult" class="panel hidden"></div><p class="muted">رمز الدعوة صالح لمدة 7 أيام ويستخدم مرة واحدة.</p></div>';
     async function loadEmployees(){
       const summary=byId("mmeEmployeeSummary"),list=byId("mmeEmployeeList");
