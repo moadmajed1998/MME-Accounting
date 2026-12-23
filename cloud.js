@@ -61,6 +61,7 @@
     if(error){setupView("تعذر قراءة ملف المستخدم: "+error.message);return;}
     if(!profile||!profile.company_id){setupView();return;}
     companyId=profile.company_id;
+    window.mmeCurrentRole=profile.role;
     const {data:state,error:stateError}=await sb.from("mme_app_state").select("data").eq("company_id",companyId).maybeSingle();
     if(stateError){setupView("تعذر تحميل بيانات المنشأة: "+stateError.message);return;}
     if(state&&state.data&&Object.keys(state.data).length){
@@ -91,7 +92,7 @@
   }
   sb.auth.onAuthStateChange((event,session)=>{
     if(session){setTimeout(()=>finishAuth(session),0);}
-    else {currentUser=null;companyId=null;cloudReady=false;if(channel){sb.removeChannel(channel);channel=null;}loginView();}
+    else {currentUser=null;companyId=null;window.mmeCurrentRole=null;cloudReady=false;if(channel){sb.removeChannel(channel);channel=null;}loginView();}
   });
   window.persist=function(){
     localSave();dashboard();
@@ -124,11 +125,179 @@
       localSave();dashboard();
     } finally { syncing=false; }
   };
+  window.mmeCurrentRole = null;
   const originalGo=window.go;
   window.go=function(page){
     if(page==="employees"){employeesPage(byId("body"));byId("home").classList.add("hidden");byId("work").classList.remove("hidden");byId("heading").textContent="حسابات الموظفين";return;}
+    if(page==="messages"){messagingPage(byId("body"));byId("home").classList.add("hidden");byId("work").classList.remove("hidden");byId("heading").textContent="المراسلات الداخلية";return;}
     return originalGo(page);
   };
+
+  // MME internal messaging: private one-to-one chats, owner-managed groups, images and voice notes.
+  let chatChannel = null, activeChatId = null, activeChatMeta = null, mediaRecorder = null, audioChunks = [];
+  const chatEscape = escapeText;
+  function messagingPage(el){
+    el.innerHTML = '<div class="hint">مراسلات داخلية آمنة بين حسابات موظفي المنشأة. المحادثات الخاصة لا تظهر إلا لأعضائها.</div>'+
+      '<div class="actions"><button class="gold" id="mmeNewDirect">محادثة خاصة جديدة</button>'+(isOwner()?'<button class="light" id="mmeNewGroup">إنشاء مجموعة</button><button class="light" id="mmeNewGeneral">مجموعة عامة</button>':'')+'</div>'+
+      '<div class="grid" style="grid-template-columns:minmax(125px, .8fr) minmax(0,2fr);align-items:start">'+
+      '<div class="panel" style="padding:9px"><b>المحادثات</b><div id="mmeChatList" class="muted" style="margin-top:8px">جارٍ التحميل...</div></div>'+
+      '<div class="panel" id="mmeChatRoom"><div class="empty">اختر محادثة أو ابدأ محادثة جديدة.</div></div></div>';
+    byId("mmeNewDirect").onclick=()=>createChat("direct");
+    if(byId("mmeNewGroup"))byId("mmeNewGroup").onclick=()=>createChat("group");
+    if(byId("mmeNewGeneral"))byId("mmeNewGeneral").onclick=()=>createChat("general");
+    if("Notification" in window && Notification.permission==="default") Notification.requestPermission();
+    loadChatList();
+  }
+  function isOwner(){return !!window.mmeCurrentRole && window.mmeCurrentRole==="owner";}
+  async function loadChatList(){
+    const box=byId("mmeChatList");if(!box)return;
+    const {data:convs,error}=await sb.from("mme_conversations").select("id,kind,title,created_at").eq("company_id",companyId).order("created_at",{ascending:false});
+    if(error){box.textContent="تعذر تحميل المحادثات: "+error.message;return;}
+    if(!convs||!convs.length){box.innerHTML='<div class="empty">لا توجد محادثات بعد.</div>';return;}
+    const {data:profiles}=await sb.from("mme_profiles").select("user_id,full_name").eq("company_id",companyId);
+    const names=new Map((profiles||[]).map(p=>[p.user_id,p.full_name||"موظف"]));
+    const html=[];
+    for(const c of convs){
+      const {data:members}=await sb.from("mme_conversation_members").select("user_id").eq("conversation_id",c.id);
+      const others=(members||[]).map(m=>m.user_id).filter(id=>id!==currentUser.id).map(id=>names.get(id)||"موظف");
+      const label=c.kind==="general"?"🌐 "+(c.title||"المجموعة العامة"):c.kind==="group"?"👥 "+(c.title||"مجموعة"):"🔒 "+(others.join("، ")||"محادثة خاصة");
+      html.push('<button class="light" data-chat-id="'+c.id+'" style="display:block;width:100%;text-align:right;margin:5px 0;white-space:normal">'+chatEscape(label)+'</button>');
+    }
+    box.innerHTML=html.join("");
+    box.querySelectorAll("[data-chat-id]").forEach(b=>b.onclick=()=>openChat(b.dataset.chatId));
+    if(activeChatId && convs.some(c=>c.id===activeChatId)) await openChat(activeChatId);
+  }
+  async function createChat(kind){
+    if(kind!=="direct"&&!isOwner()){alert("إنشاء المجموعات متاح للمدير فقط.");return;}
+    const {data:people,error}=await sb.from("mme_profiles").select("user_id,full_name,role").eq("company_id",companyId).order("created_at");
+    if(error||!people){alert("تعذر تحميل قائمة الموظفين: "+(error&&error.message||""));return;}
+    const others=people.filter(p=>kind==="direct"?p.user_id!==currentUser.id:true);
+    if(kind==="direct"&&!others.length){alert("لا يوجد موظفون آخرون بعد.");return;}
+    const title=kind==="direct"?"":prompt("اسم المجموعة:");
+    if(kind!=="direct"&&!title)return;
+    const choices=kind==="general"?people:others;
+    let selected=kind==="general"?people.map(p=>p.user_id):[];
+    if(kind!=="general"){
+      const menu=choices.map((p,i)=>(i+1)+". "+(p.full_name||"موظف")).join("\n");
+      const answer=prompt("اكتب أرقام الموظفين المطلوب إضافتهم مفصولة بفواصل:\n"+menu,kind==="direct"?"1":"");
+      if(answer===null)return;
+      selected=answer.split(",").map(x=>choices[Number(x.trim())-1]).filter(Boolean).map(p=>p.user_id);
+    }
+    if(kind==="direct"&&selected.length!==1){alert("اختر موظفاً واحداً فقط للمحادثة الخاصة.");return;}
+    if(kind!=="direct"&&!selected.length){alert("اختر موظفاً واحداً على الأقل.");return;}
+    const {data:conv,error:ce}=await sb.from("mme_conversations").insert({company_id:companyId,kind,title:title||"",created_by:currentUser.id}).select("id").single();
+    if(ce){alert("تعذر إنشاء المحادثة: "+ce.message);return;}
+    const ids=Array.from(new Set([currentUser.id,...selected]));
+    const {error:me}=await sb.from("mme_conversation_members").insert(ids.map(user_id=>({conversation_id:conv.id,user_id,added_by:currentUser.id})));
+    if(me){alert("تم إنشاء المحادثة لكن تعذر إضافة الأعضاء: "+me.message);return;}
+    await loadChatList();await openChat(conv.id);
+  }
+  async function openChat(id){
+    activeChatId=id;
+    const room=byId("mmeChatRoom");if(!room)return;
+    const {data:conv,error}=await sb.from("mme_conversations").select("id,kind,title,created_by").eq("id",id).single();
+    if(error){room.textContent="تعذر فتح المحادثة: "+error.message;return;}
+    activeChatMeta=conv;
+    const {data:members}=await sb.from("mme_conversation_members").select("user_id").eq("conversation_id",id);
+    const {data:profiles}=await sb.from("mme_profiles").select("user_id,full_name").eq("company_id",companyId);
+    const names=new Map((profiles||[]).map(p=>[p.user_id,p.full_name||"موظف"]));
+    const otherNames=(members||[]).filter(m=>m.user_id!==currentUser.id).map(m=>names.get(m.user_id)||"موظف");
+    const label=conv.kind==="direct"?otherNames.join("، ")||"محادثة خاصة":conv.title||"مجموعة";
+    room.innerHTML='<div class="row"><div><b>'+chatEscape(label)+'</b><div class="muted">'+(conv.kind==="direct"?"محادثة خاصة":conv.kind==="general"?"مجموعة عامة":"مجموعة موظفين")+'</div></div>'+(isOwner()&&conv.kind!=="direct"?'<button class="light" id="mmeManageMembers">إدارة الأعضاء</button>':'')+'</div>'+
+      '<div id="mmeChatMessages" style="height:330px;overflow:auto;padding:8px;background:#f6f8fb;border-radius:12px;margin:10px 0">جارٍ تحميل الرسائل...</div>'+
+      '<textarea id="mmeChatText" rows="2" placeholder="اكتب رسالتك..." style="width:100%;padding:11px;border:1px solid #d6e0eb;border-radius:10px;font:inherit"></textarea>'+
+      '<div class="actions"><button class="gold" id="mmeSendText">إرسال</button><label class="light" style="padding:10px 12px;border-radius:10px;cursor:pointer">📷 صورة<input id="mmeChatImage" type="file" accept="image/*" hidden></label><button class="light" id="mmeRecordVoice">🎙️ تسجيل صوتي</button><span id="mmeVoiceStatus" class="muted"></span></div>';
+    byId("mmeSendText").onclick=sendChatText;
+    byId("mmeChatText").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChatText();}};
+    byId("mmeChatImage").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)sendChatAttachment(f,"image");e.target.value="";};
+    byId("mmeRecordVoice").onclick=toggleVoiceRecording;
+    if(byId("mmeManageMembers"))byId("mmeManageMembers").onclick=manageChatMembers;
+    await loadChatMessages();
+    if(chatChannel)sb.removeChannel(chatChannel);
+    chatChannel=sb.channel("mme-chat-"+id).on("postgres_changes",{event:"INSERT",schema:"public",table:"mme_messages",filter:"conversation_id=eq."+id},payload=>{
+      loadChatMessages();
+      if(payload.new&&payload.new.sender_id!==currentUser.id&&document.hidden&&"Notification" in window&&Notification.permission==="granted"){
+        new Notification("رسالة جديدة في MME",{body:"وصلتك رسالة من أحد الموظفين"});
+      }
+    }).subscribe();
+  }
+  async function loadChatMessages(){
+    const box=byId("mmeChatMessages");if(!box||!activeChatId)return;
+    const {data:rows,error}=await sb.from("mme_messages").select("id,sender_id,body,attachment_path,attachment_type,created_at").eq("conversation_id",activeChatId).order("created_at",{ascending:true}).limit(150);
+    if(error){box.textContent="تعذر تحميل الرسائل: "+error.message;return;}
+    const {data:people}=await sb.from("mme_profiles").select("user_id,full_name").eq("company_id",companyId);
+    const names=new Map((people||[]).map(p=>[p.user_id,p.full_name||"موظف"]));
+    const parts=[];
+    for(const m of rows||[]){
+      let attachment="";
+      if(m.attachment_path){
+        const {data:signed}=await sb.storage.from("mme-chat-files").createSignedUrl(m.attachment_path,3600);
+        if(signed&&signed.signedUrl){
+          if((m.attachment_type||"").startsWith("image/"))attachment='<img src="'+signed.signedUrl+'" alt="صورة مرفقة" style="max-width:100%;max-height:220px;border-radius:9px;display:block;margin-top:6px">';
+          else attachment='<audio controls preload="none" src="'+signed.signedUrl+'" style="max-width:100%;width:220px;margin-top:6px"></audio>';
+        }else attachment='<div class="muted">تعذر تحميل المرفق</div>';
+      }
+      const own=m.sender_id===currentUser.id;
+      parts.push('<div style="max-width:88%;margin:7px '+(own?'auto 7px 0':'7px auto 7px 0')+';padding:9px 11px;border-radius:12px;background:'+(own?'#e5f2f5':'#fff')+';border:1px solid #e1e8f0"><div class="muted">'+chatEscape(own?"أنت":names.get(m.sender_id)||"موظف")+' · '+new Date(m.created_at).toLocaleString("ar")+'</div>'+(m.body?'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+chatEscape(m.body)+'</div>':'')+attachment+'</div>');
+    }
+    box.innerHTML=parts.join("")||'<div class="empty">لا توجد رسائل. ابدأ المحادثة الآن.</div>';
+    box.scrollTop=box.scrollHeight;
+  }
+  async function sendChatText(){
+    const input=byId("mmeChatText"),body=input&&input.value.trim();if(!body||!activeChatId)return;
+    input.value="";
+    const {error}=await sb.from("mme_messages").insert({conversation_id:activeChatId,company_id:companyId,sender_id:currentUser.id,body});
+    if(error){alert("تعذر إرسال الرسالة: "+error.message);input.value=body;return;}
+    await loadChatMessages();
+  }
+  async function sendChatAttachment(file,kind){
+    if(!activeChatId||!file)return;
+    const allowed=kind==="image"?/^image\/(jpeg|png|webp|gif)$/.test(file.type):/^audio\/(webm|ogg|mp4|mpeg|wav|aac)/.test(file.type);
+    if(!allowed||file.size>15*1024*1024){alert("نوع الملف غير مدعوم أو حجمه أكبر من 15 ميجابايت.");return;}
+    const status=byId("mmeVoiceStatus");if(status)status.textContent="جارٍ رفع المرفق...";
+    const safeName=file.name?file.name.replace(/[^a-zA-Z0-9._-]/g,"_"):(kind==="image"?"image":"voice.webm");
+    const path=companyId+"/"+activeChatId+"/"+currentUser.id+"/"+Date.now()+"-"+safeName;
+    const {error:uploadError}=await sb.storage.from("mme-chat-files").upload(path,file,{upsert:false,contentType:file.type});
+    if(uploadError){if(status)status.textContent="";alert("تعذر رفع المرفق: "+uploadError.message);return;}
+    const {error}=await sb.from("mme_messages").insert({conversation_id:activeChatId,company_id:companyId,sender_id:currentUser.id,body:"",attachment_path:path,attachment_type:file.type});
+    if(error){if(status)status.textContent="";alert("تم رفع الملف لكن تعذر إرسال الرسالة: "+error.message);return;}
+    if(status)status.textContent="";
+    await loadChatMessages();
+  }
+  async function toggleVoiceRecording(){
+    const button=byId("mmeRecordVoice"),status=byId("mmeVoiceStatus");
+    if(mediaRecorder&&mediaRecorder.state==="recording"){mediaRecorder.stop();button.textContent="🎙️ تسجيل صوتي";return;}
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){alert("تسجيل الصوت غير مدعوم في هذا المتصفح. يمكنك إرسال ملف صوتي من زر المرفقات في تحديث لاحق.");return;}
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const mime=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4"].find(t=>MediaRecorder.isTypeSupported(t));
+      mediaRecorder=new MediaRecorder(stream,mime?{mimeType:mime}:{});
+      audioChunks=[];
+      mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)audioChunks.push(e.data);};
+      mediaRecorder.onstop=async()=>{
+        const blob=new Blob(audioChunks,{type:mediaRecorder.mimeType||"audio/webm"});
+        stream.getTracks().forEach(t=>t.stop());
+        await sendChatAttachment(new File([blob],"voice-"+Date.now()+".webm",{type:blob.type}),"audio");
+        if(status)status.textContent="";
+      };
+      mediaRecorder.start();button.textContent="⏹ إيقاف التسجيل";if(status)status.textContent="جارٍ التسجيل...";
+    }catch(err){alert("لم يتم السماح باستخدام الميكروفون: "+(err.message||""));if(status)status.textContent="";}
+  }
+  async function manageChatMembers(){
+    if(!activeChatMeta||!isOwner())return;
+    const {data:people}=await sb.from("mme_profiles").select("user_id,full_name").eq("company_id",companyId);
+    const {data:members}=await sb.from("mme_conversation_members").select("user_id").eq("conversation_id",activeChatId);
+    const current=new Set((members||[]).map(m=>m.user_id));
+    const menu=(people||[]).map((p,i)=>(i+1)+". "+(p.full_name||"موظف")+(current.has(p.user_id)?" [مضاف]":"")).join("\n");
+    const answer=prompt("أدخل أرقام الأعضاء المطلوب إبقاؤهم/إضافتهم مفصولة بفواصل. أنت ستبقى عضواً دائماً.\n"+menu,(people||[]).filter(p=>current.has(p.user_id)).map(p=>(people||[]).indexOf(p)+1).join(","));
+    if(answer===null)return;
+    const desired=new Set(answer.split(",").map(x=>(people||[])[Number(x.trim())-1]).filter(Boolean).map(p=>p.user_id));desired.add(currentUser.id);
+    const add=[...desired].filter(id=>!current.has(id)),remove=[...current].filter(id=>!desired.has(id));
+    if(add.length){const {error}=await sb.from("mme_conversation_members").insert(add.map(user_id=>({conversation_id:activeChatId,user_id,added_by:currentUser.id})));if(error){alert("تعذر إضافة الأعضاء: "+error.message);return;}}
+    for(const user_id of remove){const {error}=await sb.from("mme_conversation_members").delete().eq("conversation_id",activeChatId).eq("user_id",user_id);if(error){alert("تعذر حذف عضو: "+error.message);return;}}
+    await loadChatList();await openChat(activeChatId);
+  }
+
   function employeesPage(el){
     el.innerHTML='<div class="hint">قائمة الموظفين المرتبطين بمنشأتك سحابياً. يظهر هنا كل حساب أكمل التسجيل وربط رمز الدعوة.</div><div class="panel"><div class="row"><b>الموظفون المسجلون</b><button class="light" id="mmeRefreshEmployees">تحديث القائمة</button></div><div id="mmeEmployeeSummary" class="muted">جارٍ تحميل الموظفين...</div><div id="mmeEmployeeList"></div></div><div class="panel"><b>إضافة موظف جديد</b><p class="muted">أنشئ رمز دعوة وأرسله للموظف ليكمل التسجيل من جواله.</p><button class="gold" id="mmeMakeInvite">إنشاء رمز دعوة موظف</button><div id="mmeInviteResult" class="panel hidden"></div><p class="muted">رمز الدعوة صالح لمدة 7 أيام ويستخدم مرة واحدة.</p></div>';
     async function loadEmployees(){
