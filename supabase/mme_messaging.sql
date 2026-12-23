@@ -49,12 +49,29 @@ $$;
 create or replace function public.mme_can_access_chat_file(p_name text)
 returns boolean language sql stable security definer
 set search_path = public
-as $$
+as $
   select
     split_part(p_name,'/',1)=public.mme_current_company_id()::text
-    and split_part(p_name,'/',3)=auth.uid()::text
     and public.mme_is_conversation_member(nullif(split_part(p_name,'/',2),'')::uuid)
-$$;
+$;
+
+create or replace function public.mme_can_add_conversation_member(p_conversation_id uuid, p_user_id uuid)
+returns boolean language sql stable security definer
+set search_path = public
+as $
+  select exists (
+    select 1
+    from public.mme_conversations c
+    join public.mme_profiles p on p.user_id=p_user_id
+    where c.id=p_conversation_id
+      and c.company_id=public.mme_current_company_id()
+      and p.company_id=c.company_id
+      and (
+        public.mme_is_owner()
+        or (c.created_by=auth.uid() and c.kind='direct')
+      )
+  )
+$;
 
 alter table public.mme_conversations enable row level security;
 alter table public.mme_conversation_members enable row level security;
@@ -85,13 +102,7 @@ for insert to authenticated
 with check (
   user_id in (select p.user_id from public.mme_profiles p where p.company_id=public.mme_current_company_id())
   and added_by=auth.uid()
-  and (
-    public.mme_is_owner()
-    or exists (
-      select 1 from public.mme_conversations c
-      where c.id=conversation_id and c.created_by=auth.uid() and c.kind='direct'
-    )
-  )
+  and public.mme_can_add_conversation_member(conversation_id,user_id)
 );
 
 drop policy if exists "mme owner or member leaves conversation" on public.mme_conversation_members;
@@ -133,6 +144,7 @@ grant select, insert, delete on public.mme_conversation_members to authenticated
 grant select, insert, delete on public.mme_messages to authenticated;
 grant execute on function public.mme_is_conversation_member(uuid) to authenticated;
 grant execute on function public.mme_can_access_chat_file(text) to authenticated;
+grant execute on function public.mme_can_add_conversation_member(uuid,uuid) to authenticated;
 
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values ('mme-chat-files','mme-chat-files',false,15728640,array[
