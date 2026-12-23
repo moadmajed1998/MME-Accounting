@@ -60,7 +60,8 @@
     const {data:profile,error}=await sb.from("mme_profiles").select("company_id,role,full_name").eq("user_id",currentUser.id).maybeSingle();
     if(error){setupView("تعذر قراءة ملف المستخدم: "+error.message);return;}
     if(!profile||!profile.company_id){setupView();return;}
-    companyId=profile.company_id;\n    window.mmeCurrentRole=profile.role;
+    companyId=profile.company_id;
+    window.mmeCurrentRole=profile.role;
     const {data:state,error:stateError}=await sb.from("mme_app_state").select("data").eq("company_id",companyId).maybeSingle();
     if(stateError){setupView("تعذر تحميل بيانات المنشأة: "+stateError.message);return;}
     if(state&&state.data&&Object.keys(state.data).length){
