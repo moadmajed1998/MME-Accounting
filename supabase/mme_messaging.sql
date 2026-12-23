@@ -188,3 +188,11 @@ begin
     alter publication supabase_realtime add table public.mme_messages;
   end if;
 end $$;
+
+-- Do not expose SECURITY DEFINER helper RPCs to anonymous clients.
+revoke execute on function public.mme_is_conversation_member(uuid) from anon;
+revoke execute on function public.mme_can_access_chat_file(text) from anon;
+revoke execute on function public.mme_can_add_conversation_member(uuid,uuid) from anon;
+grant execute on function public.mme_is_conversation_member(uuid) to authenticated;
+grant execute on function public.mme_can_access_chat_file(text) to authenticated;
+grant execute on function public.mme_can_add_conversation_member(uuid,uuid) to authenticated;
