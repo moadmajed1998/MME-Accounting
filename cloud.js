@@ -145,6 +145,7 @@
     byId("mmeNewDirect").onclick=()=>createChat("direct");
     if(byId("mmeNewGroup"))byId("mmeNewGroup").onclick=()=>createChat("group");
     if(byId("mmeNewGeneral"))byId("mmeNewGeneral").onclick=()=>createChat("general");
+    if("Notification" in window && Notification.permission==="default") Notification.requestPermission();
     loadChatList();
   }
   function isOwner(){return !!window.mmeCurrentRole && window.mmeCurrentRole==="owner";}
