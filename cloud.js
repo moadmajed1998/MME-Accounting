@@ -185,12 +185,9 @@
     }
     if(kind==="direct"&&selected.length!==1){alert("اختر موظفاً واحداً فقط للمحادثة الخاصة.");return;}
     if(kind!=="direct"&&!selected.length){alert("اختر موظفاً واحداً على الأقل.");return;}
-    const {data:conv,error:ce}=await sb.from("mme_conversations").insert({company_id:companyId,kind,title:title||"",created_by:currentUser.id}).select("id").single();
+    const {data:conversationId,error:ce}=await sb.rpc("mme_create_conversation",{p_kind:kind,p_title:title||"",p_member_ids:selected});
     if(ce){alert("تعذر إنشاء المحادثة: "+ce.message);return;}
-    const ids=Array.from(new Set([currentUser.id,...selected]));
-    const {error:me}=await sb.from("mme_conversation_members").insert(ids.map(user_id=>({conversation_id:conv.id,user_id,added_by:currentUser.id})));
-    if(me){alert("تم إنشاء المحادثة لكن تعذر إضافة الأعضاء: "+me.message);return;}
-    await loadChatList();await openChat(conv.id);
+    await loadChatList();await openChat(conversationId);
   }
   async function openChat(id){
     activeChatId=id;
