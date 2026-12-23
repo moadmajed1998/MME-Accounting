@@ -1,6 +1,9 @@
 package com.mme.accounting;
 
-import android.app.Activity;\nimport android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.webkit.PermissionRequest;
+import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.webkit.PermissionRequest;
 import android.content.Context;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -24,7 +27,9 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> filePathCallback;
-    private static final int FILE_CHOOSER_REQUEST = 1001;\n    private static final int AUDIO_PERMISSION_REQUEST = 1002;\n    private PermissionRequest pendingWebPermissionRequest;
+    private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final int AUDIO_PERMISSION_REQUEST = 1002;
+    private PermissionRequest pendingWebPermissionRequest;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
