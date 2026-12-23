@@ -49,16 +49,16 @@ $$;
 create or replace function public.mme_can_access_chat_file(p_name text)
 returns boolean language sql stable security definer
 set search_path = public
-as $
+as $$
   select
     split_part(p_name,'/',1)=public.mme_current_company_id()::text
     and public.mme_is_conversation_member(nullif(split_part(p_name,'/',2),'')::uuid)
-$;
+$$;
 
 create or replace function public.mme_can_add_conversation_member(p_conversation_id uuid, p_user_id uuid)
 returns boolean language sql stable security definer
 set search_path = public
-as $
+as $$
   select exists (
     select 1
     from public.mme_conversations c
@@ -71,7 +71,7 @@ as $
         or (c.created_by=auth.uid() and c.kind='direct')
       )
   )
-$;
+$$;
 
 alter table public.mme_conversations enable row level security;
 alter table public.mme_conversation_members enable row level security;
