@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "281962211020",
+    "project_id": "moad-medical-engineering",
+    "storage_bucket": "moad-medical-engineering.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:281962211020:android:e1432e5730c83e2675c469",
+        "android_client_info": {
+          "package_name": "com.mme.accounting"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3_BTL79-Oc2hFRUMyAJ9kdu44WCMKFzQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
