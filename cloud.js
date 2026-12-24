@@ -136,6 +136,13 @@
   // MME internal messaging: private one-to-one chats, owner-managed groups, images and voice notes.
   let chatChannel = null, activeChatId = null, activeChatMeta = null, mediaRecorder = null, audioChunks = [];
   const chatEscape = escapeText;
+  async function notifyChatMessage(messageId){
+    try{
+      const {data,error}=await sb.functions.invoke("mme-send-chat-notification",{body:{message_id:messageId}});
+      if(error)console.warn("MME push notification:",error.message);
+      else if(data&&data.error)console.warn("MME push notification:",data.error);
+    }catch(e){console.warn("MME push notification failed:",e);}
+  }
   function messagingPage(el){
     el.innerHTML = '<div class="hint">مراسلات داخلية آمنة بين حسابات موظفي المنشأة. المحادثات الخاصة لا تظهر إلا لأعضائها.</div>'+
       '<div class="actions"><button class="gold" id="mmeNewDirect">محادثة خاصة جديدة</button>'+(isOwner()?'<button class="light" id="mmeNewGroup">إنشاء مجموعة</button><button class="light" id="mmeNewGeneral">مجموعة عامة</button>':'')+'</div>'+
@@ -243,8 +250,9 @@
   async function sendChatText(){
     const input=byId("mmeChatText"),body=input&&input.value.trim();if(!body||!activeChatId)return;
     input.value="";
-    const {error}=await sb.from("mme_messages").insert({conversation_id:activeChatId,company_id:companyId,sender_id:currentUser.id,body});
+    const {data:sentMessage,error}=await sb.from("mme_messages").insert({conversation_id:activeChatId,company_id:companyId,sender_id:currentUser.id,body}).select("id").single();
     if(error){alert("تعذر إرسال الرسالة: "+error.message);input.value=body;return;}
+    await notifyChatMessage(sentMessage.id);
     await loadChatMessages();
   }
   async function sendChatAttachment(file,kind){
@@ -256,8 +264,9 @@
     const path=companyId+"/"+activeChatId+"/"+currentUser.id+"/"+Date.now()+"-"+safeName;
     const {error:uploadError}=await sb.storage.from("mme-chat-files").upload(path,file,{upsert:false,contentType:file.type});
     if(uploadError){if(status)status.textContent="";alert("تعذر رفع المرفق: "+uploadError.message);return;}
-    const {error}=await sb.from("mme_messages").insert({conversation_id:activeChatId,company_id:companyId,sender_id:currentUser.id,body:"",attachment_path:path,attachment_type:file.type});
+    const {data:sentMessage,error}=await sb.from("mme_messages").insert({conversation_id:activeChatId,company_id:companyId,sender_id:currentUser.id,body:"",attachment_path:path,attachment_type:file.type}).select("id").single();
     if(error){if(status)status.textContent="";alert("تم رفع الملف لكن تعذر إرسال الرسالة: "+error.message);return;}
+    await notifyChatMessage(sentMessage.id);
     if(status)status.textContent="";
     await loadChatMessages();
   }
@@ -334,6 +343,14 @@
     const { data, error } = await sb.functions.invoke("mme-send-sms", { body: payload });
     if (error) throw new Error(error.message || "تعذر الاتصال بخدمة الرسائل.");
     if (data && data.error) throw new Error(data.error);
+    return data;
+  };
+  // Native Android Firebase Messaging passes the device token through this bridge.
+  window.mmeRegisterFcmToken = async (token) => {
+    if(!token) return {ok:false};
+    const {data,error}=await sb.functions.invoke("mme-register-device",{body:{token}});
+    if(error) throw new Error(error.message||"تعذر تسجيل إشعارات هذا الجهاز.");
+    if(data&&data.error) throw new Error(data.error);
     return data;
   };
   const authInit=async()=>{const {data}=await sb.auth.getSession();if(data.session)await finishAuth(data.session);else loginView();};
