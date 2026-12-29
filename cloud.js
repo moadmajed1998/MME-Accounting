@@ -218,17 +218,34 @@
     if(byId("mmeManageMembers"))byId("mmeManageMembers").onclick=manageChatMembers;
     await loadChatMessages();
     if(chatChannel)sb.removeChannel(chatChannel);
-    chatChannel=sb.channel("mme-chat-"+id).on("postgres_changes",{event:"INSERT",schema:"public",table:"mme_messages",filter:"conversation_id=eq."+id},payload=>{
-      loadChatMessages();
-      if(payload.new&&payload.new.sender_id!==currentUser.id&&document.hidden&&"Notification" in window&&Notification.permission==="granted"){
-        new Notification("رسالة جديدة في MME",{body:"وصلتك رسالة من أحد الموظفين"});
-      }
-    }).subscribe();
+    chatChannel=sb.channel("mme-chat-"+id)
+      .on("postgres_changes",{event:"INSERT",schema:"public",table:"mme_messages",filter:"conversation_id=eq."+id},payload=>{
+        loadChatMessages();
+        if(payload.new&&payload.new.sender_id!==currentUser.id&&document.hidden&&"Notification" in window&&Notification.permission==="granted"){
+          new Notification("رسالة جديدة في MME",{body:"وصلتك رسالة من أحد الموظفين"});
+        }
+      })
+      .on("postgres_changes",{event:"INSERT",schema:"public",table:"mme_message_reads"},()=>loadChatMessages())
+      .subscribe();
   }
   async function loadChatMessages(){
     const box=byId("mmeChatMessages");if(!box||!activeChatId)return;
     const {data:rows,error}=await sb.from("mme_messages").select("id,sender_id,body,attachment_path,attachment_type,created_at").eq("conversation_id",activeChatId).order("created_at",{ascending:true}).limit(150);
     if(error){box.textContent="تعذر تحميل الرسائل: "+error.message;return;}
+    const incoming=(rows||[]).filter(m=>m.sender_id!==currentUser.id);
+    if(incoming.length){
+      const incomingIds=incoming.map(m=>m.id);
+      const {data:existingReads}=await sb.from("mme_message_reads").select("message_id").eq("user_id",currentUser.id).in("message_id",incomingIds);
+      const seen=new Set((existingReads||[]).map(r=>r.message_id));
+      const unread=incomingIds.filter(id=>!seen.has(id));
+      if(unread.length) await sb.from("mme_message_reads").insert(unread.map(message_id=>({message_id,user_id:currentUser.id})));
+    }
+    const ownIds=(rows||[]).filter(m=>m.sender_id===currentUser.id).map(m=>m.id);
+    let readCounts={};
+    if(ownIds.length){
+      const {data:receipts}=await sb.from("mme_message_reads").select("message_id,user_id").in("message_id",ownIds);
+      (receipts||[]).forEach(r=>{if(r.user_id!==currentUser.id)readCounts[r.message_id]=(readCounts[r.message_id]||0)+1;});
+    }
     const {data:people}=await sb.from("mme_profiles").select("user_id,full_name").eq("company_id",companyId);
     const names=new Map((people||[]).map(p=>[p.user_id,p.full_name||"موظف"]));
     const parts=[];
@@ -242,7 +259,8 @@
         }else attachment='<div class="muted">تعذر تحميل المرفق</div>';
       }
       const own=m.sender_id===currentUser.id;
-      parts.push('<div style="max-width:88%;margin:7px '+(own?'auto 7px 0':'7px auto 7px 0')+';padding:9px 11px;border-radius:12px;background:'+(own?'#e5f2f5':'#fff')+';border:1px solid #e1e8f0"><div class="muted">'+chatEscape(own?"أنت":names.get(m.sender_id)||"موظف")+' · '+new Date(m.created_at).toLocaleString("ar")+'</div>'+(m.body?'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+chatEscape(m.body)+'</div>':'')+attachment+'</div>');
+      const receipt=own?(readCounts[m.id]?"✓✓ تمت القراءة"+(readCounts[m.id]>1?" من "+readCounts[m.id]:""):"✓ تم الإرسال"):"";
+      parts.push('<div style="max-width:88%;margin:7px '+(own?'auto 7px 0':'7px auto 7px 0')+';padding:9px 11px;border-radius:12px;background:'+(own?'#e5f2f5':'#fff')+';border:1px solid #e1e8f0"><div class="muted">'+chatEscape(own?"أنت":names.get(m.sender_id)||"موظف")+' · '+new Date(m.created_at).toLocaleString("ar")+'</div>'+(m.body?'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+chatEscape(m.body)+'</div>':'')+attachment+(own?'<div class="muted" style="text-align:left;margin-top:5px">'+receipt+'</div>':'')+'</div>');
     }
     box.innerHTML=parts.join("")||'<div class="empty">لا توجد رسائل. ابدأ المحادثة الآن.</div>';
     box.scrollTop=box.scrollHeight;
