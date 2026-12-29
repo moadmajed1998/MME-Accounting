@@ -353,6 +353,13 @@
     if(data&&data.error) throw new Error(data.error);
     return data;
   };
-  const authInit=async()=>{const {data}=await sb.auth.getSession();if(data.session)await finishAuth(data.session);else loginView();};
+  window.mmeRegisterCurrentDevice = async () => {
+    try {
+      if (!cloudReady || !currentUser || !window.MMEFirebase || !window.MMEFirebase.getToken) return;
+      const token = window.MMEFirebase.getToken();
+      if (token) await window.mmeRegisterFcmToken(token);
+    } catch (e) { console.warn("MME device registration:", e.message || e); }
+  };
+  const authInit=async()=>{const {data}=await sb.auth.getSession();if(data.session){await finishAuth(data.session);await window.mmeRegisterCurrentDevice();}else loginView();};
   authInit();
 })();
