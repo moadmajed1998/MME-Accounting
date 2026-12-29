@@ -86,8 +86,14 @@
     authLoading=true;
     currentUser=session.user;cloudReady=false;companyId=null;
     const invite=localStorage.getItem("mme_pending_invite");
-    if(invite){await finishSetup(invite,"");authLoading=false;return;}
+    if(invite){
+      await finishSetup(invite,"");
+      if(cloudReady && window.mmeRegisterCurrentDevice) await window.mmeRegisterCurrentDevice();
+      authLoading=false;
+      return;
+    }
     await loadCompany();
+    if(cloudReady && window.mmeRegisterCurrentDevice) await window.mmeRegisterCurrentDevice();
     authLoading=false;
   }
   sb.auth.onAuthStateChange((event,session)=>{
