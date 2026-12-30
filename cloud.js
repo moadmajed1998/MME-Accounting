@@ -45,7 +45,7 @@
   }
   function escapeText(s){return String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
   function signupView(error=""){
-    showGate('<div class="gate-card"><h2>إنشاء حساب MME</h2><p>لإنشاء حساب المدير الأول اترك رمز الدعوة فارغاً واكتب اسم المنشأة. الموظف يدخل رمز الدعوة الذي أنشأه المدير.</p><label>الاسم الكامل</label><input id="mmeName" autocomplete="name" placeholder="اسم الموظف"><label>البريد الإلكتروني</label><input id="mmeEmail" type="email" autocomplete="email"><label>كلمة المرور (8 أحرف على الأقل)</label><input id="mmePassword" type="password" autocomplete="new-password"><label>اسم المنشأة (للمدير الأول فقط)</label><input id="mmeCompany" placeholder="MME Medical Engineering"><label>رمز دعوة الموظف (اتركه فارغاً للمدير الأول)</label><input id="mmeInvite" placeholder="رمز الدعوة"><button id="mmeSignup">إنشاء الحساب</button><button class="gate-alt" id="mmeBackLogin">العودة لتسجيل الدخول</button><div class="gate-error" id="mmeGateError">'+escapeText(error)+'</div></div>');
+    showGate('<div class="gate-card"><h2>إنشاء حساب MME</h2><p>لإنشاء حساب المدير الأول اترك رمز الدعوة فارغاً واكتب اسم المنشأة. الموظف يدخل رمز الدعوة الذي أنشأه المدير.</p><label>الاسم الكامل</label><input id="mmeName" autocomplete="name" placeholder="اسم الموظف"><label>البريد الإلكتروني</label><input id="mmeEmail" type="email" autocomplete="email"><label>كلمة المرور (8 أحرف على الأقل)</label><input id="mmePassword" type="password" autocomplete="new-password"><div class="actions"><button type="button" class="gate-alt" id="mmeEmployeeJoin">انضمام كموظف</button></div><label>اسم المنشأة (للمدير الأول فقط)</label><input id="mmeCompany" placeholder="MME Medical Engineering"><button id="mmeSignup">إنشاء حساب المدير</button><button class="gate-alt" id="mmeBackLogin">العودة لتسجيل الدخول</button><div class="gate-error" id="mmeGateError">'+escapeText(error)+'</div></div>');
     byId("mmeSignup").onclick=async()=>{
       const name=byId("mmeName").value.trim(),email=byId("mmeEmail").value.trim(),password=byId("mmePassword").value,company=byId("mmeCompany").value.trim(),invite=byId("mmeInvite").value.trim();
       if(!name||!email||password.length<8){msg("mmeGateError","أدخل الاسم والبريد وكلمة مرور من 8 أحرف على الأقل.");return;}
@@ -56,6 +56,20 @@
       if(error){msg("mmeGateError",error.message);return;}
       if(data.session){await finishSetup(invite,company);}
       else {msg("mmeGateError","تم إنشاء الحساب. افتح بريدك الإلكتروني واضغط رابط التأكيد، ثم ارجع وسجّل الدخول لإكمال الإعداد.");}
+    };
+    byId("mmeEmployeeJoin").onclick=employeeJoinView;
+    byId("mmeBackLogin").onclick=loginView;
+  }
+  function employeeJoinView(error=""){
+    showGate('<div class="gate-card"><h2>انضمام موظف إلى MME</h2><p>أدخل بياناتك ورمز الدعوة الذي أرسله لك المدير. لا تحتاج إلى كتابة اسم المنشأة.</p><label>اسم الموظف</label><input id="mmeName" autocomplete="name" placeholder="اسمك الكامل"><label>البريد الإلكتروني</label><input id="mmeEmail" type="email" autocomplete="email"><label>كلمة المرور</label><input id="mmePassword" type="password" autocomplete="new-password" placeholder="8 أحرف على الأقل"><label>رمز الدعوة</label><input id="mmeInvite" placeholder="رمز الدعوة"><button id="mmeJoin">إنشاء حساب الموظف</button><button class="gate-alt" id="mmeBackLogin">رجوع</button><div class="gate-error" id="mmeGateError">'+escapeText(error)+'</div></div>');
+    byId("mmeJoin").onclick=async()=>{
+      const name=byId("mmeName").value.trim(),email=byId("mmeEmail").value.trim(),password=byId("mmePassword").value,invite=byId("mmeInvite").value.trim();
+      if(!name||!email||password.length<8||!invite){msg("mmeGateError","أكمل الاسم والبريد وكلمة المرور ورمز الدعوة.");return;}
+      localStorage.setItem("mme_pending_invite",invite);msg("mmeGateError","جارٍ إنشاء حساب الموظف...");
+      const {data,error}=await sb.auth.signUp({email,password,options:{data:{full_name:name}}});
+      if(error){msg("mmeGateError",error.message);return;}
+      if(data.session){await finishSetup(invite,"");}
+      else{msg("mmeGateError","تم إنشاء الحساب. افتح بريدك واضغط رابط التأكيد، ثم ارجع وسجّل الدخول لإكمال الانضمام.");}
     };
     byId("mmeBackLogin").onclick=loginView;
   }
