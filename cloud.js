@@ -17,6 +17,24 @@
     gate.innerHTML=html; gate.style.display="flex";
   };
   const hideGate = () => { const e=byId("mmeCloudGate"); if(e)e.style.display="none"; };
+  function ensureLogoutButton(){
+    let b=byId("mmeLogoutButton");
+    if(!b){
+      b=document.createElement("button");
+      b.id="mmeLogoutButton";
+      b.type="button";
+      b.textContent="تسجيل الخروج";
+      b.style.cssText="position:fixed;z-index:9998;top:8px;left:8px;padding:8px 12px;border:0;border-radius:9px;background:#173653;color:#fff;font:600 13px Arial;box-shadow:0 2px 8px #0003";
+      b.onclick=async()=>{
+        if(!confirm("هل تريد تسجيل الخروج من حساب MME؟ لن يتم حذف فواتير الشركة أو بياناتها."))return;
+        b.disabled=true;b.textContent="جارٍ الخروج...";
+        const {error}=await sb.auth.signOut();
+        if(error){b.disabled=false;b.textContent="تسجيل الخروج";alert("تعذر تسجيل الخروج: "+error.message);}
+      };
+      document.body.appendChild(b);
+    }
+    b.style.display="block";
+  }
   const gateCss = document.createElement("style");
   gateCss.textContent = "#mmeCloudGate{position:fixed;inset:0;z-index:10000;background:linear-gradient(145deg,#0d1b31,#1c4963);display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto}#mmeCloudGate .gate-card{background:#fff;border-radius:20px;padding:22px;width:min(100%,440px);box-shadow:0 20px 60px #0004;color:#17263b}#mmeCloudGate h2{margin:0 0 8px;color:#173653}#mmeCloudGate p{color:#64748b;font-size:13px;line-height:1.7}#mmeCloudGate input{width:100%;margin:6px 0 12px;padding:12px;border:1px solid #d6e0eb;border-radius:10px;font:inherit}#mmeCloudGate button{width:100%;margin:5px 0}#mmeCloudGate .gate-alt{background:#edf2f7;color:#173653;box-shadow:none}#mmeCloudGate .gate-error{color:#b42335;font-size:13px;min-height:20px}";
   document.head.appendChild(gateCss);
@@ -73,7 +91,7 @@
       const {error:saveError}=await sb.from("mme_app_state").upsert({company_id:companyId,data:db,updated_by:currentUser.id},{onConflict:"company_id"});
       if(saveError){setupView("تعذر حفظ البيانات المحلية لأول مرة: "+saveError.message);return;}
     } else { setupView("لم يتم تجهيز بيانات المنشأة بعد. تواصل مع المدير.");return; }
-    cloudReady=true;hideGate();dashboard();
+    cloudReady=true;hideGate();ensureLogoutButton();dashboard();
     if(channel)sb.removeChannel(channel);
     channel=sb.channel("mme-state-"+companyId).on("postgres_changes",{event:"UPDATE",schema:"public",table:"mme_app_state",filter:"company_id=eq."+companyId},payload=>{
       if(syncing||!payload.new||!payload.new.data)return;
@@ -98,7 +116,7 @@
   }
   sb.auth.onAuthStateChange((event,session)=>{
     if(session){setTimeout(()=>finishAuth(session),0);}
-    else {currentUser=null;companyId=null;window.mmeCurrentRole=null;cloudReady=false;if(channel){sb.removeChannel(channel);channel=null;}loginView();}
+    else {currentUser=null;companyId=null;window.mmeCurrentRole=null;cloudReady=false;const logoutButton=byId("mmeLogoutButton");if(logoutButton)logoutButton.style.display="none";if(channel){sb.removeChannel(channel);channel=null;}loginView();}
   });
   window.persist=function(){
     localSave();dashboard();
