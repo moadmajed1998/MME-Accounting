@@ -94,6 +94,9 @@
     if(!profile||!profile.company_id){setupView();return;}
     companyId=profile.company_id;
     window.mmeCurrentRole=profile.role;
+    window.mmeCurrentUserId=currentUser.id;
+    window.mmeCurrentUserEmail=currentUser.email||'';
+    window.mmeCurrentUserName=profile.full_name||currentUser.email||'مستخدم';
     const {data:state,error:stateError}=await sb.from("mme_app_state").select("data").eq("company_id",companyId).maybeSingle();
     if(stateError){setupView("تعذر تحميل بيانات المنشأة: "+stateError.message);return;}
     if(state&&state.data&&Object.keys(state.data).length){
