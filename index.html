@@ -263,7 +263,7 @@ function mmeStamp(x){let a=mmeActor();x.createdBy=x.createdBy||a.id;x.createdByN
 function mmeCanEdit(x){let a=mmeActor();return a.role==='owner'||(!!a.id&&x.createdBy===a.id);}
 function mmeAudit(action,type,x,before){let a=mmeActor();db.audit.push({id:'AUD-'+Date.now(),action,type,recordId:x.id,recordNo:x.no||'',actorId:a.id,actorName:a.name,at:Date.now(),before:before?JSON.parse(JSON.stringify(before)):null,after:JSON.parse(JSON.stringify(x))});}
 const mmeCommitBase=commitInvoice;
-commitInvoice=function(type){let ids=new Set(db[type].map(x=>x.id));mmeCommitBase(type);let x=db[type].find(v=>!ids.has(v.id));if(x){mmeStamp(x);mmeAudit('إنشاء',type,x);persist();}};
+commitInvoice=function(type){let ids=new Set(db[type].map(x=>x.id)),stockBefore={};cart.forEach(l=>{let p=db.items.find(v=>v.id===l.itemId);if(p)stockBefore[p.id]={qty:p.qty,avgCost:p.avgCost};});mmeCommitBase(type);let x=db[type].find(v=>!ids.has(v.id));if(x){x.stockBefore=stockBefore;mmeStamp(x);mmeAudit('إنشاء',type,x);persist();}};
 const mmeInvoiceBase=invoicePage;
 invoicePage=function(el,type){mmeInvoiceBase(el,type);let s=document.createElement('section');s.innerHTML='<h3>الفواتير السابقة وإدارتها</h3>'+db[type].slice().reverse().map(x=>'<div class="row"><div><b>'+safe(x.no)+'</b><div class="muted">'+safe(x.party)+' · '+safe(x.createdByName||'موظف سابق غير محدد')+'</div></div><button class="light" onclick="mmeEditDoc(&quot;'+type+'&quot;,&quot;'+x.id+'&quot;)">تعديل</button></div>').join('');el.appendChild(s);};
 const mmeVoucherBase=voucherPage;
@@ -279,7 +279,9 @@ function mmeEditDoc(type,id){
   for(let l of lines){let q=prompt('الكمية: '+l.name,l.qty);if(q===null)return;let u=prompt('سعر الوحدة: '+l.name,l.unit);if(u===null)return;if(!Number.isFinite(+q)||+q<=0||!Number.isFinite(+u)||+u<0){alert('كمية أو سعر غير صحيح');return;}l.qty=+q;l.unit=+u;l.total=l.qty*l.unit;}
   let total=lines.reduce((a,l)=>a+l.total,0);if(!p.trim()||!Number.isFinite(+paid)||+paid<0||+paid>total){alert('البيانات غير صحيحة');return;}
   let sign=type==='sales'?-1:1,oldQty={},newQty={};old.lines.forEach(l=>oldQty[l.itemId]=(oldQty[l.itemId]||0)+l.qty);lines.forEach(l=>newQty[l.itemId]=(newQty[l.itemId]||0)+l.qty);
-  for(let id of new Set([...Object.keys(oldQty),...Object.keys(newQty)])){let item=db.items.find(v=>v.id===id);if(!item)continue;let qty=item.qty-sign*(oldQty[id]||0)+sign*(newQty[id]||0);if(type==='sales'&&qty<0){alert('المخزون غير كافٍ للصنف '+item.name);return;}item.qty=qty;}
+  if(type==='purchases'&&!old.stockBefore){alert('هذه فاتورة شراء قديمة ولا تحتوي لقطة تكلفة سابقة؛ حفاظاً على المتوسط المرجح لا يمكن تعديل أصنافها الآن.');return;}
+  if(type==='purchases'){for(let id of Object.keys(old.stockBefore)){let item=db.items.find(v=>v.id===id);if(item){item.qty=old.stockBefore[id].qty;item.avgCost=old.stockBefore[id].avgCost;}}let grouped={};lines.forEach(l=>{let g=grouped[l.itemId]||(grouped[l.itemId]={qty:0,cost:0});g.qty+=l.qty;g.cost+=l.qty*l.unit;});for(let id of Object.keys(grouped)){let item=db.items.find(v=>v.id===id),g=grouped[id];if(item){let nq=item.qty+g.qty;item.avgCost=nq?(item.qty*item.avgCost+g.cost)/nq:item.avgCost;item.qty=nq;}}}
+  else {for(let id of new Set([...Object.keys(oldQty),...Object.keys(newQty)])){let item=db.items.find(v=>v.id===id);if(!item)continue;let qty=item.qty+oldQty[id]-newQty[id];if(qty<0){alert('المخزون غير كافٍ للصنف '+item.name);return;}item.qty=qty;}}
   Object.assign(x,{party:p.trim(),paid:+paid,lines,total});
  }
  let a=mmeActor();x.updatedAt=Date.now();x.updatedBy=a.id;x.updatedByName=a.name;mmeAudit('تعديل',type,x,old);persist();alert('تم حفظ التعديل وسجل العملية.');go(type);
