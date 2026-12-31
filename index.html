@@ -255,6 +255,46 @@ function printRecord(type,id){
 function backup(){let json=JSON.stringify({...db,backupVersion:1,backupDate:new Date().toISOString()},null,2);if(window.MMEPrinter&&typeof window.MMEPrinter.saveBackup==='function'){window.MMEPrinter.saveBackup(json);return;}let blob=new Blob([json],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='MME-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);alert('بدأ تنزيل النسخة الاحتياطية. افحص مجلد التنزيلات.');}
 
 
+
+/* MME document control and quotations */
+db.quotes=Array.isArray(db.quotes)?db.quotes:[];db.audit=Array.isArray(db.audit)?db.audit:[];
+function mmeActor(){return {id:window.mmeCurrentUserId||'',name:window.mmeCurrentUserName||window.mmeCurrentUserEmail||'مستخدم محلي',role:window.mmeCurrentRole||'local'};}
+function mmeStamp(x){let a=mmeActor();x.createdBy=x.createdBy||a.id;x.createdByName=x.createdByName||a.name;return x;}
+function mmeCanEdit(x){let a=mmeActor();return a.role==='owner'||!x.createdBy||x.createdBy===a.id;}
+function mmeAudit(action,type,x,before){let a=mmeActor();db.audit.push({id:'AUD-'+Date.now(),action,type,recordId:x.id,recordNo:x.no||'',actorId:a.id,actorName:a.name,at:Date.now(),before:before?JSON.parse(JSON.stringify(before)):null,after:JSON.parse(JSON.stringify(x))});}
+const mmeCommitBase=commitInvoice;
+commitInvoice=function(type){let ids=new Set(db[type].map(x=>x.id));mmeCommitBase(type);let x=db[type].find(v=>!ids.has(v.id));if(x){mmeStamp(x);mmeAudit('إنشاء',type,x);persist();}};
+const mmeInvoiceBase=invoicePage;
+invoicePage=function(el,type){mmeInvoiceBase(el,type);let s=document.createElement('section');s.innerHTML='<h3>الفواتير السابقة وإدارتها</h3>'+db[type].slice().reverse().map(x=>'<div class="row"><div><b>'+safe(x.no)+'</b><div class="muted">'+safe(x.party)+' · '+safe(x.createdByName||'موظف سابق غير محدد')+'</div></div><button class="light" onclick="mmeEditDoc(&quot;'+type+'&quot;,&quot;'+x.id+'&quot;)">تعديل</button></div>').join('');el.appendChild(s);};
+const mmeVoucherBase=voucherPage;
+voucherPage=function(el){mmeVoucherBase(el);let f=document.getElementById('voucherForm');if(f){let old=f.onsubmit;f.onsubmit=function(e){let ids=new Set(db.vouchers.map(x=>x.id));old.call(this,e);let x=db.vouchers.find(v=>!ids.has(v.id));if(x){mmeStamp(x);mmeAudit('إنشاء','سند',x);persist();}};}let s=document.createElement('section');s.innerHTML='<h3>السندات السابقة وإدارتها</h3>'+db.vouchers.slice().reverse().map(x=>'<div class="row"><div><b>'+safe(x.no)+'</b><div class="muted">'+safe(x.kind)+' · '+safe(x.party)+' · '+safe(x.createdByName||'موظف سابق غير محدد')+'</div></div><button class="light" onclick="mmeEditDoc(&quot;vouchers&quot;,&quot;'+x.id+'&quot;)">تعديل</button></div>').join('');el.appendChild(s);};
+function mmeEditDoc(type,id){
+ let x=db[type].find(v=>v.id===id);if(!x)return;if(!mmeCanEdit(x)){alert('يمكنك تعديل مستنداتك فقط، والمدير يستطيع تعديل الجميع.');return;}
+ let old=JSON.parse(JSON.stringify(x));
+ if(type==='vouchers'){
+  let k=prompt('نوع السند: سند قبض أو سند صرف',x.kind);if(k===null)return;let p=prompt('اسم الطرف',x.party);if(p===null)return;let a=prompt('المبلغ',x.amount);if(a===null)return;let c=prompt('العملة YER أو SAR',x.currency||'YER');if(c===null)return;let n=prompt('البيان',x.note||'');if(n===null)return;
+  if(!['سند قبض','سند صرف'].includes(k.trim())||!p.trim()||!Number.isFinite(+a)||+a<=0||!['YER','SAR'].includes(c.trim().toUpperCase())){alert('البيانات غير صحيحة');return;}Object.assign(x,{kind:k.trim(),party:p.trim(),amount:+a,currency:c.trim().toUpperCase(),note:n});
+ }else{
+  let p=prompt('اسم العميل / المورد',x.party);if(p===null)return;let paid=prompt('المبلغ المدفوع',x.paid||0);if(paid===null)return;let lines=JSON.parse(JSON.stringify(x.lines||[]));
+  for(let l of lines){let q=prompt('الكمية: '+l.name,l.qty);if(q===null)return;let u=prompt('سعر الوحدة: '+l.name,l.unit);if(u===null)return;if(!Number.isFinite(+q)||+q<=0||!Number.isFinite(+u)||+u<0){alert('كمية أو سعر غير صحيح');return;}l.qty=+q;l.unit=+u;l.total=l.qty*l.unit;}
+  let total=lines.reduce((a,l)=>a+l.total,0);if(!p.trim()||!Number.isFinite(+paid)||+paid<0||+paid>total){alert('البيانات غير صحيحة');return;}
+  let sign=type==='sales'?-1:1,oldQty={},newQty={};old.lines.forEach(l=>oldQty[l.itemId]=(oldQty[l.itemId]||0)+l.qty);lines.forEach(l=>newQty[l.itemId]=(newQty[l.itemId]||0)+l.qty);
+  for(let id of new Set([...Object.keys(oldQty),...Object.keys(newQty)])){let item=db.items.find(v=>v.id===id);if(!item)continue;let qty=item.qty-sign*(oldQty[id]||0)+sign*(newQty[id]||0);if(type==='sales'&&qty<0){alert('المخزون غير كافٍ للصنف '+item.name);return;}item.qty=qty;}
+  Object.assign(x,{party:p.trim(),paid:+paid,lines,total});
+ }
+ let a=mmeActor();x.updatedAt=Date.now();x.updatedBy=a.id;x.updatedByName=a.name;mmeAudit('تعديل',type,x,old);persist();alert('تم حفظ التعديل وسجل العملية.');go(type);
+}
+function mmeQuotePage(el){
+ db.quotes=db.quotes||[];el.innerHTML='<h3>إنشاء عرض سعر</h3><label>اسم العميل</label><input id="mqParty"><label>الصنف</label><select id="mqItem"><option value="">اختر الصنف</option>'+db.items.map(p=>'<option value="'+p.id+'">'+safe(p.name)+'</option>').join('')+'</select><div class="grid"><div><label>الكمية</label><input id="mqQty" type="number" min=".01" step="any" value="1"></div><div><label>سعر الوحدة</label><input id="mqPrice" type="number" min="0" step="any"></div></div><label>العملة</label><select id="mqCurrency"><option value="YER">ريال يمني</option><option value="SAR">ريال سعودي</option></select><button class="light" id="mqAdd">إضافة صنف</button><div id="mqLines"></div><div class="row"><b>الإجمالي</b><b id="mqTotal">0</b></div><button class="gold" id="mqSave">حفظ عرض السعر</button><h3>العروض السابقة</h3><div id="mqList"></div>';
+ let lines=[];function draw(){mqLines.innerHTML=lines.map(l=>'<div class="row">'+safe(l.name)+' × '+l.qty+' · '+money2(l.total,mqCurrency.value)+'</div>').join('');mqTotal.textContent=money2(lines.reduce((a,l)=>a+l.total,0),mqCurrency.value);}
+ mqItem.onchange=()=>{let p=db.items.find(v=>v.id===mqItem.value);mqPrice.value=p?(mqCurrency.value==='SAR'?p.price/rate2():p.price):'';};mqCurrency.onchange=()=>mqItem.onchange();
+ mqAdd.onclick=()=>{let p=db.items.find(v=>v.id===mqItem.value),q=+mqQty.value,u=+mqPrice.value;if(!p||q<=0||u<0){alert('أدخل بيانات الصنف بشكل صحيح');return;}lines.push({itemId:p.id,name:p.name,qty:q,unit:u,total:q*u});draw();};
+ mqSave.onclick=()=>{let party=mqParty.value.trim();if(!party||!lines.length){alert('أدخل العميل وأضف صنفاً');return;}let id=String(Date.now()),q=mmeStamp({id,no:'QUO-'+id.slice(-7),party,lines:JSON.parse(JSON.stringify(lines)),currency:mqCurrency.value,total:lines.reduce((a,l)=>a+l.total,0),created:Date.now(),validDays:7,status:'عرض سعر'});db.quotes.push(q);mmeAudit('إنشاء','عرض سعر',q);persist();go('quotes');};
+ mqList.innerHTML=db.quotes.slice().reverse().map(q=>'<div class="row"><div><b>'+safe(q.no)+'</b><div class="muted">'+safe(q.party)+' · '+money2(q.total,q.currency)+'</div></div><button class="light" onclick="mmePrintQuote(&quot;'+q.id+'&quot;)">طباعة</button></div>').join('')||'<div class="empty">لا توجد عروض أسعار</div>';
+}
+function mmePrintQuote(id){let q=db.quotes.find(v=>v.id===id);if(!q)return;let h='<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>'+safe(q.no)+'</title><style>body{font-family:Arial;padding:20px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #aaa;padding:8px;text-align:right}</style><h2>MOAD MEDICAL ENGINEERING · عرض سعر</h2><p>'+safe(q.no)+' · العميل: '+safe(q.party)+'</p><table><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>'+q.lines.map(l=>'<tr><td>'+safe(l.name)+'</td><td>'+l.qty+'</td><td>'+money2(l.unit,q.currency)+'</td><td>'+money2(l.total,q.currency)+'</td></tr>').join('')+'</table><h3>الإجمالي: '+money2(q.total,q.currency)+'</h3></html>';if(window.MMEPrinter&&window.MMEPrinter.printHtml){window.MMEPrinter.printHtml(h);return;}let w=window.open('','_blank');if(w){w.document.write(h);w.document.close();w.print();}}
+const mmeGoBefore=go;go=function(p){if(p==='quotes'){home.classList.add('hidden');work.classList.remove('hidden');heading.textContent='عروض الأسعار';mmeQuotePage(body);return;}if(p==='audit'){home.classList.add('hidden');work.classList.remove('hidden');heading.textContent='سجل عمليات الموظفين';body.innerHTML='<h3>سجل العمليات</h3>'+db.audit.slice().reverse().map(a=>'<div class="row"><div><b>'+safe(a.action)+' · '+safe(a.type)+' '+safe(a.recordNo)+'</b><div class="muted">'+safe(a.actorName)+' · '+new Date(a.at).toLocaleString('ar')+'</div></div></div>').join('')||'<div class="empty">لا توجد عمليات مسجلة</div>';return;}return mmeGoBefore(p);};
+
 dashboard();
 if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}
 </script><script src="./cloud.js"></script></body></html>
